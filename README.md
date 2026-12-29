@@ -2,7 +2,7 @@
 
 **Status:** Live. OPNsense became my primary home router on December 24, 2026.
 
-I run my home internet through an OPNsense firewall that runs as a virtual machine on a Beelink mini PC with Proxmox VE. My old TP-Link router now works only as a Wi-Fi access point, and a Raspberry Pi 5 runs Pi-hole for DNS filtering.
+I run my home internet through an OPNsense firewall that runs as a virtual machine on a Beelink mini PC with Proxmox VE. My old TP-Link router now works only as a Wi-Fi access point, and OPNsense handles DNS filtering with Unbound blocklists. Before the cutover, a Raspberry Pi 5 running Pi-hole did that job.
 
 > **About the addresses in this repo:** Every IP address and subnet shown here is an **example** from a private range. They are not my real network addresses. Hostnames, MAC addresses, Wi-Fi names, and serial numbers are left out on purpose.
 
@@ -21,13 +21,12 @@ flowchart LR
     ISP["ISP cable modem"] --> WAN
 
     subgraph PVE["Beelink mini PC: Proxmox VE"]
-        WAN["WAN bridge<br/>(physical NIC 1)"] --> OPN["OPNsense VM<br/>firewall, DHCP, DNS<br/>LAN gateway 192.168.10.1"]
+        WAN["WAN bridge<br/>(physical NIC 1)"] --> OPN["OPNsense VM<br/>firewall, DHCP,<br/>DNS filtering (Unbound blocklists)<br/>LAN gateway 192.168.10.1"]
         OPN --> LANB["LAN bridge<br/>(physical NIC 2)<br/>Proxmox host 192.168.10.10"]
     end
 
     LANB --> SW["Managed 2.5GbE switch<br/>192.168.10.2"]
     SW --> AP["TP-Link Archer AX20<br/>Access Point mode"]
-    SW --> PI["Raspberry Pi 5<br/>Pi-hole DNS filter<br/>192.168.10.199"]
     SW --> WIRED["Wired devices"]
     AP --> WIFI["Wireless devices"]
 ```
@@ -39,7 +38,6 @@ flowchart LR
 | DHCP pool | `192.168.10.100` – `192.168.10.240` |
 | Proxmox host management | `192.168.10.10` |
 | Managed switch | `192.168.10.2` |
-| Pi-hole | `192.168.10.199` |
 
 ## Hardware and software
 
@@ -48,17 +46,17 @@ flowchart LR
 | ISP cable modem | Internet connection |
 | Beelink mini PC (Intel N150, about 16 GB RAM, 512 GB SSD, two Ethernet ports) | Proxmox host and router hardware |
 | Proxmox VE 9.3.1 | Hypervisor |
-| OPNsense 26.7 (VM: 2 vCPU, 4 GiB RAM, 32 GiB disk, ZFS) | Firewall, router, DHCP |
+| OPNsense 26.7 (VM: 2 vCPU, 4 GiB RAM, 32 GiB disk, ZFS) | Firewall, router, DHCP, DNS filtering |
 | Managed switch (8 × 2.5GbE + 1 × 10G SFP+) | LAN switching |
 | TP-Link Archer AX20 (Wi-Fi 6) | Wi-Fi access point (was the router until Dec 24, 2026) |
-| Raspberry Pi 5 (4 GB), Raspberry Pi OS Lite 64-bit | Pi-hole v6 DNS filter (built Dec 1, 2026) |
+| Raspberry Pi 5 (4 GB), Raspberry Pi OS Lite 64-bit | First DNS filter with Pi-hole v6 (Dec 1, 2026, until OPNsense took over DNS filtering) |
 
 ## Design decisions
 
 - **OPNsense on Proxmox.** The Beelink has two Ethernet ports, so one can be WAN and the other LAN. Running the firewall as a VM lets me snapshot it before changes and roll back if something breaks, without buying a separate firewall appliance.
 - **Separate WAN and LAN bridges.** Each physical port gets its own Proxmox bridge. The WAN bridge has no IP address on Proxmox, so the host isn't exposed on the internet side.
 - **TP-Link in Access Point mode.** Access Point mode turns off the TP-Link's routing and DHCP, which frees the gateway address for OPNsense and leaves one DHCP server on the network. Wi-Fi keeps working from the same device.
-- **Pi-hole for DNS filtering.** Pi-hole blocks ads, trackers, and known-bad domains for every device on the network, with nothing to install on each device. It has a static address, and I left the secondary DNS blank so clients can't skip the filter through a public resolver.
+- **DNS filtering on the firewall.** I started with Pi-hole on a Raspberry Pi 5, which blocked ads, trackers, and known-bad domains for every device on the network. After the cutover I moved filtering into OPNsense's Unbound DNS blocklists, so filtering, DNS reporting, and the firewall all live in one place, with one less device to maintain.
 - **Backups before changes.** After the cutover I downloaded the OPNsense configuration backup and took a Proxmox snapshot of the working firewall VM.
 
 ## Build summary
